@@ -11,7 +11,7 @@ from guardrails import input_guardrail_node, output_guardrail_node, LIBRARY_GAP_
 load_dotenv()
 
 _ai = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
-MODEL_NAME = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
+MODEL_NAME = "gemini-3.5-flash-lite"
 
 HINGLISH_GAP_MSG = (
     "Mere current verified library mein is sawal ka Jild aur Safa number ke saath "
