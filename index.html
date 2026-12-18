@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Maslak-e-Ala Hazrat • Verified Research AI</title>
+  <style>
+    :root {
+      --bg: #040d0a;
+      --panel: #091a14;
+      --border: rgba(52, 211, 153, 0.24);
+      --accent: #10b981;
+      --accent-hi: #a3ff76;
+      --text: #ecfdf5;
+      --muted: #94b8a8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      background:
+        radial-gradient(ellipse 70% 50% at 85% 5%, rgba(16, 185, 129, 0.20), transparent 70%),
+        radial-gradient(ellipse 60% 50% at 10% 95%, rgba(5, 150, 105, 0.18), transparent 70%),
+        var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+    header {
+      padding: 18px 20px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(6, 18, 14, 0.85);
+      backdrop-filter: blur(12px);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    .brand h1 { font-size: 18px; font-weight: 800; letter-spacing: -0.01em; color: #fff; }
+    .brand p { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .lang-group {
+      display: flex;
+      gap: 6px;
+      background: rgba(4, 13, 10, 0.9);
+      padding: 4px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+    }
+    .lang-btn {
+      background: transparent;
+      color: var(--muted);
+      border: none;
+      padding: 6px 13px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.18s ease;
+    }
+    .lang-btn.active {
+      background: linear-gradient(135deg, var(--accent-hi), var(--accent));
+      color: #03150e;
+    }
+    main {
+      flex: 1;
+      max-width: 880px;
+      width: 100%;
+      margin: 0 auto;
+      padding: 20px 16px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      overflow-y: auto;
+    }
+    .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+    .chip {
+      background: rgba(16, 185, 129, 0.10);
+      border: 1px solid var(--border);
+      color: #d1fae5;
+      padding: 7px 12px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      cursor: pointer;
+      transition: border-color 0.15s, transform 0.15s;
+    }
+    .chip:hover { border-color: var(--accent-hi); transform: translateY(-1px); }
+    .msg {
+      padding: 14px 16px;
+      border-radius: 16px;
+      line-height: 1.65;
+      font-size: 14.5px;
+      max-width: 92%;
+      word-wrap: break-word;
+    }
+    .msg.user {
+      align-self: flex-end;
+      background: linear-gradient(135deg, #065f46, #047857);
+      border: 1px solid rgba(163, 255, 118, 0.35);
+      color: #fff;
+    }
+    .msg.bot {
+      align-self: flex-start;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      width: 100%;
+    }
+    .meta-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+    .badge {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 3px 9px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: rgba(16, 185, 129, 0.14);
+      color: #6ee7b7;
+    }
+    .badge.munazara { background: rgba(245, 158, 11, 0.15); color: #fcd34d; border-color: rgba(245, 158, 11, 0.4); }
+    .sources {
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .answer-body p { margin-bottom: 8px; }
+    .answer-body blockquote {
+      border-left: 3px solid var(--accent);
+      padding-left: 10px;
+      color: #bbf7d0;
+      margin: 8px 0;
+    }
+    footer {
+      max-width: 880px;
+      width: 100%;
+      margin: 0 auto;
+      padding: 12px 16px 18px;
+    }
+    form {
+      display: flex;
+      gap: 10px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 8px;
+    }
+    input {
+      flex: 1;
+      background: transparent;
+      border: none;
+      color: #fff;
+      font-size: 14.5px;
+      padding: 8px 10px;
+      outline: none;
+    }
+    button[type="submit"] {
+      background: linear-gradient(135deg, var(--accent-hi), var(--accent));
+      color: #03150e;
+      border: none;
+      border-radius: 12px;
+      padding: 10px 20px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+    button[type="submit"]:disabled { opacity: 0.5; cursor: not-allowed; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <h1>Ahle Sunnat Wal Jamaat • Verified Research AI</h1>
+      <p>Hanafi Fiqh &amp; Maslak-e-Ala Hazrat • Strict Jild &amp; Safa Citation Engine</p>
+    </div>
+    <div class="lang-group" title="Reply Language">
+      <button class="lang-btn active" data-lang="auto">Auto</button>
+      <button class="lang-btn" data-lang="english">English</button>
+      <button class="lang-btn" data-lang="hinglish">Hinglish</button>
+    </div>
+  </header>
+
+  <main id="chat">
+    <div class="chips">
+      <button class="chip" onclick="quickAsk('Wuzu ke kitne farz hain? Detail mein batao')">Wuzu ke kitne farz hain? (Hinglish)</button>
+      <button class="chip" onclick="quickAsk('What are the Fard acts of Wudu in Hanafi Fiqh?')">Fard acts of Wudu (English)</button>
+      <button class="chip" onclick="quickAsk('Salah ke baad Ya Nabi Salam Alaika padhne par aitraz ka jawab daleel se do')">Salam after Salah Munazara (Hinglish)</button>
+    </div>
+  </main>
+
+  <footer>
+    <form id="askForm">
+      <input id="queryInput" type="text" placeholder="Ask in English or Hinglish (e.g., Wuzu ke farz kya hain?)..." autocomplete="off" required />
+      <button id="sendBtn" type="submit">Ask</button>
+    </form>
+  </footer>
+
+  <script>
+    let replyLang = "auto";
+    const chat = document.getElementById("chat");
+    const form = document.getElementById("askForm");
+    const input = document.getElementById("queryInput");
+    const sendBtn = document.getElementById("sendBtn");
+
+    document.querySelectorAll(".lang-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".lang-btn").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        replyLang = btn.dataset.lang;
+      });
+    });
+
+    function esc(s) {
+      return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    }
+
+    function formatText(md) {
+      return esc(md)
+        .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+        .replace(/\*(.+?)\*/g, "<em>$1</em>")
+        .replace(/^&gt;\s?(.*)$/gm, "<blockquote>$1</blockquote>")
+        .replace(/\n/g, "<br>");
+    }
+
+    function addUserMsg(text) {
+      const div = document.createElement("div");
+      div.className = "msg user";
+      div.textContent = text;
+      chat.appendChild(div);
+      chat.scrollTop = chat.scrollHeight;
+    }
+
+    function addBotMsg(data) {
+      const div = document.createElement("div");
+      div.className = "msg bot";
+      const isMunazara = data.mode === "munazara";
+      const modeLbl = isMunazara ? "Mode B: Munazara & Daleel" : "Mode A: Masla & Aqeedah";
+      const langLbl = data.language === "hinglish" ? "Hinglish" : "English";
+      const srcHtml = (data.sources_used || []).length
+        ? `<div class="sources"><strong>Retrieved Library Refs:</strong> ${data.sources_used.map(s => `${esc(s.book)} (Jild ${esc(s.jild)}, Safa ${esc(s.safa)})`).join(" • ")}</div>`
+        : "";
+      div.innerHTML = `
+        <div class="meta-row">
+          <span class="badge ${isMunazara ? "munazara" : ""}">${modeLbl}</span>
+          <span class="badge">${langLbl}</span>
+          <span class="badge">${data.verified ? "Verified Citation" : "Unverified"}</span>
+        </div>
+        <div class="answer-body">${formatText(data.answer || "")}</div>
+        ${srcHtml}
+      `;
+      chat.appendChild(div);
+      chat.scrollTop = chat.scrollHeight;
+    }
+
+    async function sendQuery(q) {
+      addUserMsg(q);
+      sendBtn.disabled = true;
+      const loading = document.createElement("div");
+      loading.className = "msg bot";
+      loading.textContent = "Searching verified library...";
+      chat.appendChild(loading);
+      chat.scrollTop = chat.scrollHeight;
+
+      try {
+        const res = await fetch("/api/ask", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ query: q, reply_lang: replyLang })
+        });
+        const data = await res.json();
+        loading.remove();
+        if (!res.ok) throw new Error(data.detail || "Server error");
+        addBotMsg(data);
+      } catch (err) {
+        loading.textContent = "Error: " + err.message;
+      } finally {
+        sendBtn.disabled = false;
+        input.focus();
+      }
+    }
+
+    function quickAsk(text) {
+      input.value = "";
+      sendQuery(text);
+    }
+
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const q = input.value.trim();
+      if (!q) return;
+      input.value = "";
+      sendQuery(q);
+    });
+  </script>
+</body>
+</html>
