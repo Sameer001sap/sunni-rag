@@ -115,26 +115,79 @@
       background: rgba(16, 185, 129, 0.14);
       color: #6ee7b7;
     }
-    .badge.munazara { background: rgba(245, 158, 11, 0.15); color: #fcd34d; border-color: rgba(245, 158, 11, 0.4); }
-    .sources {
-      margin-top: 12px;
-      padding-top: 10px;
-      border-top: 1px solid rgba(255, 255, 255, 0.08);
-      font-size: 12px;
-      color: var(--muted);
+    .badge.warn {
+      background: rgba(245, 158, 11, 0.15);
+      color: #fcd34d;
+      border-color: rgba(245, 158, 11, 0.45);
     }
-    .answer-body p { margin-bottom: 8px; }
+    .badge.muted {
+      background: rgba(148, 163, 184, 0.12);
+      color: #cbd5e1;
+      border-color: rgba(148, 163, 184, 0.35);
+    }
     .answer-body blockquote {
       border-left: 3px solid var(--accent);
       padding-left: 10px;
       color: #bbf7d0;
       margin: 8px 0;
     }
+    .sensitive-notice {
+      margin-top: 12px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: rgba(245, 158, 11, 0.10);
+      border: 1px solid rgba(245, 158, 11, 0.40);
+      color: #fde68a;
+      font-size: 12px;
+      line-height: 1.5;
+    }
+    .sources-wrap {
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .sources-title {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    details.src-card {
+      background: rgba(4, 13, 10, 0.65);
+      border: 1px solid rgba(52, 211, 153, 0.20);
+      border-radius: 10px;
+      padding: 7px 10px;
+      font-size: 12.5px;
+    }
+    details.src-card summary {
+      cursor: pointer;
+      color: #a7f3d0;
+      font-weight: 600;
+    }
+    .src-meta {
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+    .src-excerpt {
+      margin-top: 6px;
+      padding: 8px 10px;
+      border-left: 2px solid var(--accent);
+      background: rgba(16, 185, 129, 0.06);
+      color: #d1fae5;
+      font-size: 12px;
+      line-height: 1.55;
+      white-space: pre-wrap;
+    }
     footer {
       max-width: 880px;
       width: 100%;
       margin: 0 auto;
-      padding: 12px 16px 18px;
+      padding: 12px 16px 14px;
     }
     form {
       display: flex;
@@ -163,13 +216,19 @@
       cursor: pointer;
     }
     button[type="submit"]:disabled { opacity: 0.5; cursor: not-allowed; }
+    .footer-note {
+      text-align: center;
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 8px;
+    }
   </style>
 </head>
 <body>
   <header>
     <div class="brand">
       <h1>Ahle Sunnat Wal Jamaat • Verified Research AI</h1>
-      <p>Hanafi Fiqh &amp; Maslak-e-Ala Hazrat • Strict Jild &amp; Safa Citation Engine</p>
+      <p>Hanafi Fiqh &amp; Maslak-e-Ala Hazrat • Auditable Library &amp; Citation Engine</p>
     </div>
     <div class="lang-group" title="Reply Language">
       <button class="lang-btn active" data-lang="auto">Auto</button>
@@ -191,6 +250,9 @@
       <input id="queryInput" type="text" placeholder="Ask in English or Hinglish (e.g., Wuzu ke farz kya hain?)..." autocomplete="off" required />
       <button id="sendBtn" type="submit">Ask</button>
     </form>
+    <div class="footer-note">
+      Research &amp; reference tool grounded in indexed Ahle Sunnat texts. Not a substitute for a Darul Ifta or qualified Sunni Mufti.
+    </div>
   </footer>
 
   <script>
@@ -209,7 +271,7 @@
     });
 
     function esc(s) {
-      return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+      return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
     }
 
     function formatText(md) {
@@ -234,16 +296,48 @@
       const isMunazara = data.mode === "munazara";
       const modeLbl = isMunazara ? "Mode B: Munazara & Daleel" : "Mode A: Masla & Aqeedah";
       const langLbl = data.language === "hinglish" ? "Hinglish" : "English";
-      const srcHtml = (data.verified && (data.sources_used || []).length)
-        ? `<div class="sources"><strong>Retrieved Library Refs:</strong> ${data.sources_used.map(s => `${esc(s.book)} (Jild ${esc(s.jild)}, Safa ${esc(s.safa)})`).join(" • ")}</div>`
+
+      let citeBadge = `<span class="badge muted">Not in Verified Library</span>`;
+      if (data.citation_grade === "verified_page") {
+        citeBadge = `<span class="badge">Verified Jild &amp; Safa</span>`;
+      } else if (data.citation_grade === "ocr_section") {
+        citeBadge = `<span class="badge warn">OCR Excerpt • Verify Printed Page</span>`;
+      }
+
+      const noticeHtml = data.sensitive
+        ? `<div class="sensitive-notice">${
+            data.language === "hinglish"
+              ? "<strong>Zaroori Hidayat (Research Aid Only):</strong> Yeh jawab sirf kitab ke hawale aur muta'ale ke liye hai, rasmi Fatwa nahi hai. Aqeedah, Takfir, Nikah, Talaq ya Wirasat ke masail kisi mustanad Sunni Mufti / Darul Ifta se zaroor tasdeeq karayein."
+              : "<strong>Scholarly Compliance Notice (Research Aid Only):</strong> This output is an automated library reference and not a formal Fatwa. Sensitive rulings on Aqeedah, Takfir, Nikah, Talaq, or Inheritance must be verified with a qualified Sunni Mufti / Darul Ifta."
+          }</div>`
         : "";
+
+      const sources = data.sources_used || [];
+      const srcHtml = (data.verified && sources.length)
+        ? `<div class="sources-wrap">
+            <div class="sources-title">Auditable Book Excerpts (Click to Verify Original Text)</div>
+            ${sources.map(s => {
+              const loc = s.is_ocr_section
+                ? `Jild ${esc(s.jild)}, OCR ${esc(s.safa)} (verify printed page)`
+                : `Jild ${esc(s.jild)}, Safa ${esc(s.safa)}`;
+              return `
+                <details class="src-card">
+                  <summary>${esc(s.book)} — ${loc}</summary>
+                  ${s.author ? `<div class="src-meta">Author: ${esc(s.author)}</div>` : ""}
+                  <div class="src-excerpt">${esc(s.excerpt)}</div>
+                </details>`;
+            }).join("")}
+          </div>`
+        : "";
+
       div.innerHTML = `
         <div class="meta-row">
-          <span class="badge ${isMunazara ? "munazara" : ""}">${modeLbl}</span>
+          <span class="badge ${isMunazara ? "warn" : ""}">${modeLbl}</span>
           <span class="badge">${langLbl}</span>
-          <span class="badge">${data.verified ? "Verified Citation" : "Unverified"}</span>
+          ${citeBadge}
         </div>
         <div class="answer-body">${formatText(data.answer || "")}</div>
+        ${noticeHtml}
         ${srcHtml}
       `;
       chat.appendChild(div);

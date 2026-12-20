@@ -18,6 +18,11 @@ HINGLISH_GAP_MSG = (
     "hawala maujood nahi hai. Barah-e-karam kisi mustanad Sunni Mufti se ruju farmayein."
 )
 
+SENSITIVE_KEYWORDS = (
+    "kufr", "kafir", "takfir", "fatwa", "gustakh", "blasphem", "murtad", "shirk",
+    "talaq", "divorce", "khula", "halala", "iddat", "nikah", "wirasat", "inheritance",
+)
+
 SYSTEM_PROMPT = """You are a respectful, scholarly AI Research Assistant dedicated strictly to the creed (Aqeedah) and jurisprudence (Fiqh - Hanafi) of Ahle Sunnat Wal Jamaat (Maslak-e-Ala Hazrat).
 
 ### CORE RULES (NON-NEGOTIABLE):
@@ -84,6 +89,7 @@ def intent_router_node(state: SunniRAGState) -> SunniRAGState:
     mode: Literal["masla_aqeedah", "munazara"] = (
         "munazara" if any(k in low for k in munazara_hints) else "masla_aqeedah"
     )
+    sensitive = any(k in low for k in SENSITIVE_KEYWORDS)
     effective_lang: Literal["english", "hinglish"] = (
         "hinglish" if state["reply_lang"] == "hinglish" else "english"
     )
@@ -103,6 +109,7 @@ def intent_router_node(state: SunniRAGState) -> SunniRAGState:
     return {
         **state,
         "mode": mode,
+        "sensitive_fiqh": sensitive,
         "effective_lang": effective_lang,
         "search_query": search_query,
     }
@@ -196,7 +203,7 @@ def synthesize_answer_node(state: SunniRAGState) -> SunniRAGState:
 
 def library_gap_fallback_node(state: SunniRAGState) -> SunniRAGState:
     msg = HINGLISH_GAP_MSG if state.get("effective_lang") == "hinglish" else LIBRARY_GAP_MSG
-    return {**state, "output_verified": True, "final_answer": msg}
+    return {**state, "output_verified": False, "final_answer": msg}
 
 
 def _build_graph():
@@ -228,6 +235,32 @@ def _build_graph():
 rag_graph = _build_graph()
 
 
+def _filter_cited_sources(answer: str, chunks: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Return ONLY the chunks actually referenced in the answer, with verbatim excerpts."""
+    ans_low = answer.lower()
+    cited = []
+    seen = set()
+    for c in chunks:
+        book = str(c.get("book_title", "")).strip()
+        jild = str(c.get("jild", "")).strip()
+        safa = str(c.get("safa", "")).strip()
+        if book.lower() in ans_low and safa.lower() in ans_low:
+            key = (book, jild, safa)
+            if key in seen:
+                continue
+            seen.add(key)
+            cited.append({
+                "book": book,
+                "author": c.get("author", ""),
+                "jild": jild,
+                "safa": safa,
+                "is_ocr_section": safa.startswith("Sec-"),
+                "score": round(float(c.get("score", 0.0)), 3),
+                "excerpt": str(c.get("text", "")).strip()[:650],
+            })
+    return cited
+
+
 def ask_agent(query: str, reply_lang: Literal["auto", "english", "hinglish"] = "auto") -> Dict[str, Any]:
     init_state: SunniRAGState = {
         "user_query": query,
@@ -251,19 +284,22 @@ def ask_agent(query: str, reply_lang: Literal["auto", "english", "hinglish"] = "
     if answer == LIBRARY_GAP_MSG and res["effective_lang"] == "hinglish":
         answer = HINGLISH_GAP_MSG
 
+    is_refusal = (not res["output_verified"]) or (answer in (LIBRARY_GAP_MSG, HINGLISH_GAP_MSG))
+    cited_sources = [] if is_refusal else _filter_cited_sources(answer, res.get("retrieved_chunks", []))
+
+    if is_refusal or not cited_sources:
+        citation_grade = "none"
+    elif any(s["is_ocr_section"] for s in cited_sources):
+        citation_grade = "ocr_section"
+    else:
+        citation_grade = "verified_page"
+
     return {
         "mode": res["mode"],
         "language": res["effective_lang"],
-        "verified": res["output_verified"],
-        "sources_used": [
-            {"book": c["book_title"], "jild": c["jild"], "safa": c["safa"], "score": c["score"]}
-            for c in res.get("retrieved_chunks", [])
-        ],
+        "verified": not is_refusal,
+        "citation_grade": citation_grade,
+        "sensitive": res["sensitive_fiqh"],
+        "sources_used": cited_sources,
         "answer": answer,
     }
-
-
-if __name__ == "__main__":
-    out = ask_agent("Wuzu ke kitne farz hain? Detail mein batao")
-    print(f"MODE: {out['mode']} | LANG: {out['language']} | VERIFIED: {out['verified']}")
-    print(out["answer"])
