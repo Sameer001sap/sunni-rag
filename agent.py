@@ -1,4 +1,5 @@
 import os
+import re
 from typing import TypedDict, Literal, List, Dict, Any
 from dotenv import load_dotenv
 from google import genai
@@ -23,6 +24,13 @@ SENSITIVE_KEYWORDS = (
     "talaq", "divorce", "khula", "halala", "iddat", "nikah", "wirasat", "inheritance",
 )
 
+HINGLISH_MARKERS = {
+    "kya", "kyun", "kaise", "kitne", "kisko", "kahan", "kab", "kaun",
+    "hai", "hain", "tha", "thi", "nahi", "nhi", "aur", "mein", "me",
+    "hum", "aap", "agar", "toh", "batao", "batayen", "samjhayen",
+    "karna", "karein", "hota", "hoti", "jaiz", "najaiz", "farz", "sahi", "galat",
+}
+
 SYSTEM_PROMPT = """You are a respectful, scholarly AI Research Assistant dedicated strictly to the creed (Aqeedah) and jurisprudence (Fiqh - Hanafi) of Ahle Sunnat Wal Jamaat (Maslak-e-Ala Hazrat).
 
 ### CORE RULES (NON-NEGOTIABLE):
@@ -40,6 +48,7 @@ SYSTEM_PROMPT = """You are a respectful, scholarly AI Research Assistant dedicat
 6. Language Rule: Follow the [RESPONSE LANGUAGE] instruction strictly.
    - If HINGLISH: Write the full answer in natural, respectful Hindi/Urdu using English script (Roman Hindi/Urdu, e.g., "Hanafi Fiqh ke mutabiq Wuzu mein chaar Farz hain..."). Never use Devanagari script. Keep the citation line in the exact **Source:** / **Jild (Vol):** / **Safa (Page):** format.
    - If ENGLISH: Write in clear, respectful English.
+7. No Topic Stretching: If [RETRIEVED CONTEXT] only contains a general virtue, verse, or loosely related remark (for example, a verse about knowledge) and does NOT directly answer the user's specific question, do NOT invent connecting advice—reply ONLY with the exact refusal sentence in Rule 3.
 """
 
 
@@ -59,6 +68,11 @@ class SunniRAGState(TypedDict):
     output_verified: bool
     verification_errors: List[str]
     retry_count: int
+
+
+def _looks_hinglish(text: str) -> bool:
+    words = set(re.findall(r"[a-z]+", text.lower()))
+    return len(words & HINGLISH_MARKERS) >= 2
 
 
 def _analyze_query(q: str) -> str:
@@ -91,7 +105,9 @@ def intent_router_node(state: SunniRAGState) -> SunniRAGState:
     )
     sensitive = any(k in low for k in SENSITIVE_KEYWORDS)
     effective_lang: Literal["english", "hinglish"] = (
-        "hinglish" if state["reply_lang"] == "hinglish" else "english"
+        "hinglish"
+        if (state["reply_lang"] == "hinglish" or (state["reply_lang"] == "auto" and _looks_hinglish(q)))
+        else "english"
     )
     search_query = q
 
@@ -99,7 +115,7 @@ def intent_router_node(state: SunniRAGState) -> SunniRAGState:
         up = line.strip().upper()
         if up.startswith("MODE:"):
             mode = "munazara" if "MUNAZARA" in up else "masla_aqeedah"
-        elif up.startswith("LANG:") and state["reply_lang"] == "auto":
+        elif up.startswith("LANG:") and state["reply_lang"] == "auto" and not _looks_hinglish(q):
             effective_lang = "hinglish" if "HINGLISH" in up else "english"
         elif up.startswith("SEARCH:"):
             cleaned = line.split(":", 1)[1].strip()
@@ -235,8 +251,23 @@ def _build_graph():
 rag_graph = _build_graph()
 
 
+def _clean_excerpt(raw: str, max_len: int = 650) -> str:
+    """Replaces legacy PDF Arabic-font mojibake and trims mid-word starts."""
+    txt = str(raw or "").strip()
+    txt = re.sub(
+        r"(?:[^\x00-\x7F\u0600-\u06FF]|[#$%@~^`<>={}])+(?:[\s\w'.,:;()\-/]*(?:[^\x00-\x7F\u0600-\u06FF]|[#$%@~^`<>={}])+)*",
+        " [Arabic text in original PDF] ",
+        txt,
+    )
+    txt = re.sub(r"(\[Arabic text in original PDF\]\s*)+", "[Arabic text in original PDF] ", txt)
+    txt = re.sub(r"\s+", " ", txt).strip()
+    if txt and txt[0].islower() and " " in txt[:20]:
+        txt = "..." + txt.split(" ", 1)[1]
+    return txt[:max_len]
+
+
 def _filter_cited_sources(answer: str, chunks: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """Return ONLY the chunks actually referenced in the answer, with verbatim excerpts."""
+    """Return ONLY the chunks actually referenced in the answer, with cleaned excerpts."""
     ans_low = answer.lower()
     cited = []
     seen = set()
@@ -256,7 +287,7 @@ def _filter_cited_sources(answer: str, chunks: List[Dict[str, Any]]) -> List[Dic
                 "safa": safa,
                 "is_ocr_section": safa.startswith("Sec-"),
                 "score": round(float(c.get("score", 0.0)), 3),
-                "excerpt": str(c.get("text", "")).strip()[:650],
+                "excerpt": _clean_excerpt(c.get("text", "")),
             })
     return cited
 

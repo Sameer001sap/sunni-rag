@@ -257,6 +257,7 @@
 
   <script>
     let replyLang = "auto";
+    let isBusy = false;
     const chat = document.getElementById("chat");
     const form = document.getElementById("askForm");
     const input = document.getElementById("queryInput");
@@ -345,8 +346,11 @@
     }
 
     async function sendQuery(q) {
+      if (isBusy) return;
+      isBusy = true;
       addUserMsg(q);
       sendBtn.disabled = true;
+      input.disabled = true;
       const loading = document.createElement("div");
       loading.className = "msg bot";
       loading.textContent = "Searching verified library...";
@@ -366,7 +370,9 @@
       } catch (err) {
         loading.textContent = "Error: " + err.message;
       } finally {
+        isBusy = false;
         sendBtn.disabled = false;
+        input.disabled = false;
         input.focus();
       }
     }

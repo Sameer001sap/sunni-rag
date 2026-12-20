@@ -142,8 +142,6 @@ def output_guardrail_node(state: dict) -> dict:
             "retry_count": state.get("retry_count", 0) + 1,
         }
 
-    if state.get("sensitive_fiqh") and "darul ifta" not in draft.lower():
-        draft += DARUL_IFTA_DISCLAIMER
 
     return {**state, "output_verified": True, "final_answer": draft, "verification_errors": []}
 
