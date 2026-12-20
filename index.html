@@ -234,7 +234,7 @@
       const isMunazara = data.mode === "munazara";
       const modeLbl = isMunazara ? "Mode B: Munazara & Daleel" : "Mode A: Masla & Aqeedah";
       const langLbl = data.language === "hinglish" ? "Hinglish" : "English";
-      const srcHtml = (data.sources_used || []).length
+      const srcHtml = (data.verified && (data.sources_used || []).length)
         ? `<div class="sources"><strong>Retrieved Library Refs:</strong> ${data.sources_used.map(s => `${esc(s.book)} (Jild ${esc(s.jild)}, Safa ${esc(s.safa)})`).join(" • ")}</div>`
         : "";
       div.innerHTML = `
