@@ -8,20 +8,24 @@ from pinecone import Pinecone, EmbedQuery
 load_dotenv()
 
 REQUIRED_FIELDS = ("book_title", "author", "jild", "safa", "topic_category", "language", "chunk_text")
-VALID_TOPICS = {"Fiqh", "Aqeedah", "Munazara", "Tafsir"}
+VALID_TOPICS = {"Fiqh", "Aqeedah", "Munazara", "Tafsir", "Quran", "Hadith", "Hadith_Sharh"}
 VALID_LANGS = {"Urdu", "Roman Urdu", "English", "Arabic"}
 
 _pc = Pinecone(api_key=os.environ["PINECONE_API_KEY"])
-INDEX_NAME = "my-rag"
-NAMESPACE = "ahle-sunnat"
+INDEX_NAME = os.environ["PINECONE_INDEX"]
+NAMESPACE = os.environ.get("PINECONE_NAMESPACE", "ahle-sunnat")
 
 
 def get_index():
     return _pc.index(name=INDEX_NAME)
 
 
-def upsert_chunks(chunks: List[Dict[str, Any]], batch_size: int = 50) -> int:
-    """Validates mandatory metadata and upserts documents into Pinecone."""
+def upsert_chunks(
+    chunks: List[Dict[str, Any]],
+    batch_size: int = 50,
+    namespace: str = NAMESPACE,
+) -> int:
+    """Validates mandatory metadata and upserts documents into the chosen Pinecone namespace."""
     docs = []
     for idx, c in enumerate(chunks):
         for f in REQUIRED_FIELDS:
@@ -53,7 +57,7 @@ def upsert_chunks(chunks: List[Dict[str, Any]], batch_size: int = 50) -> int:
 
     index = get_index()
     for i in range(0, len(docs), batch_size):
-        index.documents.upsert(namespace=NAMESPACE, documents=docs[i : i + batch_size])
+        index.documents.upsert(namespace=namespace, documents=docs[i : i + batch_size])
     return len(docs)
 
 
@@ -62,11 +66,12 @@ def search_chunks(
     categories: List[str],
     top_k: int = 6,
     min_score: float = 0.50,
+    namespace: str = NAMESPACE,
 ) -> List[Dict[str, Any]]:
-    """Semantic search filtered by topic_category, returning only chunks with verified Jild & Safa."""
+    """Semantic search filtered by topic_category inside the chosen Pinecone namespace."""
     index = get_index()
     res = index.documents.search(
-        namespace=NAMESPACE,
+        namespace=namespace,
         top_k=top_k,
         score_by=[EmbedQuery(field="chunk_text", query=query)],
         filter={"topic_category": {"$in": categories}},
@@ -96,35 +101,7 @@ def search_chunks(
 
 
 if __name__ == "__main__":
-    # Smoke test with 2 clearly labeled placeholder records (replace with real books in ingestion step)
-    sample_docs = [
-        {
-            "_id": "smoke-test-fiqh-1",
-            "book_title": "Bahar-e-Shariat [TEST SAMPLE]",
-            "author": "Mufti Amjad Ali Azmi (Rahmatullahi Alaih)",
-            "jild": "TEST-1",
-            "safa": "TEST-10",
-            "topic_category": "Fiqh",
-            "language": "English",
-            "sub_reference": "Sample Test Entry",
-            "chunk_text": "Wudu has four Fard acts in Hanafi Fiqh: washing the face, washing both arms including elbows, wiping one-fourth of the head (Masah), and washing both feet including ankles.",
-        },
-        {
-            "_id": "smoke-test-munazara-1",
-            "book_title": "Ja'al Haq [TEST SAMPLE]",
-            "author": "Mufti Ahmad Yar Khan Naeemi (Rahmatullahi Alaih)",
-            "jild": "TEST-1",
-            "safa": "TEST-20",
-            "topic_category": "Munazara",
-            "language": "English",
-            "sub_reference": "Sample Munazara Entry",
-            "chunk_text": "Objection: Is sending Salam (Ya Nabi Salam Alaika) after Salah permissible? Sunni Daleel: Sending Durood and Salam upon the Holy Prophet ﷺ is commanded in Surah Al-Ahzab (33:56) without restriction of time or posture.",
-        },
-    ]
-    count = upsert_chunks(sample_docs)
-    print(f"[OK] Upserted {count} test records into namespace '{NAMESPACE}'. Waiting 4s for indexing...")
-    time.sleep(4)
-    hits = search_chunks("What are the fard acts of wudu?", categories=["Fiqh", "Aqeedah", "Tafsir"])
-    print(f"[OK] Search returned {len(hits)} match(es):")
-    for h in hits:
+    hits = search_chunks("What are the fard acts of wudu?", categories=["Fiqh", "Aqeedah"])
+    print(f"[OK] Connected to index '{INDEX_NAME}' (namespace '{NAMESPACE}'). Found {len(hits)} match(es):")
+    for h in hits[:3]:
         print(f"  - score={h['score']} | {h['book_title']} | Jild {h['jild']}, Safa {h['safa']}")
