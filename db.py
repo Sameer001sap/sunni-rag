@@ -12,7 +12,7 @@ VALID_TOPICS = {"Fiqh", "Aqeedah", "Munazara", "Tafsir", "Quran", "Hadith", "Had
 VALID_LANGS = {"Urdu", "Roman Urdu", "English", "Arabic"}
 
 _pc = Pinecone(api_key=os.environ["PINECONE_API_KEY"])
-INDEX_NAME = os.environ["PINECONE_INDEX"]
+INDEX_NAME = os.environ.get("PINECONE_INDEX", "my-rag")
 NAMESPACE = os.environ.get("PINECONE_NAMESPACE", "ahle-sunnat")
 
 
