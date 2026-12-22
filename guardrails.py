@@ -36,7 +36,7 @@ SENSITIVE_FIQH_KEYWORDS = [
 ]
 
 CITATION_REGEX = re.compile(
-    r"\*\*Source:\*\*\s*(?P<book>[^,\n]+?),\s*\*\*Jild\s*\(Vol\):\*\*\s*(?P<jild>[^,\n]+?),\s*\*\*Safa\s*\(Page\):\*\*\s*(?P<safa>[^\n\*]+)",
+    r"\*\*Source:\*\*\s*(?P<book>.+?),\s*\*\*Jild\s*\(Vol\):\*\*\s*(?P<jild>.+?),\s*\*\*Safa\s*\(Page\):\*\*\s*(?P<safa>[^\n\*]+)",
     re.IGNORECASE,
 )
 
