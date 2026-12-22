@@ -1,14 +1,19 @@
 import os
 import re
 from concurrent.futures import ThreadPoolExecutor
-from typing import TypedDict, Literal, List, Dict, Any
+from typing import TypedDict, Literal, List, Dict, Any, Tuple
 from dotenv import load_dotenv
 from google import genai
 from google.genai import types
 from langgraph.graph import StateGraph, END
 
 from db import search_chunks, NAMESPACE
-from guardrails import input_guardrail_node, output_guardrail_node, LIBRARY_GAP_MSG
+from guardrails import (
+    input_guardrail_node,
+    output_guardrail_node,
+    LIBRARY_GAP_MSG,
+    CITATION_REGEX,
+)
 
 load_dotenv()
 
@@ -21,6 +26,16 @@ HADITH_NAMESPACE = "hadith"
 HINGLISH_GAP_MSG = (
     "Mere current verified library mein is sawal ka Jild aur Safa number ke saath "
     "hawala maujood nahi hai. Barah-e-karam kisi mustanad Sunni Mufti se ruju farmayein."
+)
+
+QUOTA_EXCEEDED_MSG = (
+    "Vector search is temporarily paused because Pinecone's monthly embedding token limit "
+    "has been reached. Your library is safe—please retry after the monthly reset."
+)
+
+HINGLISH_QUOTA_MSG = (
+    "Pinecone ka monthly embedding token limit abhi poora ho chuka hai, isliye search "
+    "temporarily ruka hua hai. Aapki books safe hain—limit reset hone ke baad phir try karein."
 )
 
 SENSITIVE_KEYWORDS = (
@@ -39,27 +54,32 @@ SYSTEM_PROMPT = """You are a respectful, scholarly AI Research Assistant dedicat
 
 ### CORE RULES (NON-NEGOTIABLE):
 1. Strict Grounding: Answer ONLY using the provided [RETRIEVED CONTEXT]. Never quote any Quran Ayah, Hadith number, or Fiqh ruling from outside training memory.
-2. Mandatory Citations: Every Quran Ayah, Hadith, Tafsir, or Fiqh point MUST include its exact reference copied verbatim from the context metadata in this EXACT format (even in Hinglish):
+2. Inline Citations Only: Place each reference directly beneath the specific ruling, Ayah, or Hadith it supports in this EXACT format (even in Hinglish):
    **Source:** [Book Name], **Jild (Vol):** [X], **Safa (Page):** [Y]
+   NEVER list or dump bare Source lines at the top before the answer starts.
 3. Zero Fabrication: If [RETRIEVED CONTEXT] does not directly answer the question or lacks verified metadata, reply ONLY with this exact sentence:
    "I do not have a verified reference with Jild and Safa number for this specific question in my current library. Please consult a qualified Sunni Mufti."
-4. Scholarly Hierarchy & Anti-DIY-Ijtihad:
-   - Your [RETRIEVED CONTEXT] has two tracks: [TRACK 1: HANAFI FIQH, AQEEDAH, TAFSIR & MUNAZARA] and [TRACK 2: PRIMARY QURAN & HADITH].
-   - When both tracks have relevant evidence, present: (a) Relevant Quran / Hadith text from Track 2, followed by (b) Hanafi Fiqh / Tafsir explanation from Track 1.
-   - NEVER use a bare Hadith from Track 2 to contradict or override a Hanafi Fiqh ruling. If only a bare Hadith is retrieved without Hanafi Fiqh/Tafsir commentary, present the Hadith text faithfully and advise consulting a Sunni Mufti for its juristic application.
-   - If the user asks "Quran mein kaha likha hai?" and only a Fiqh page is retrieved without an explicit Ayah, state honestly that the retrieved Fiqh passage gives the Hanafi ruling without quoting a direct Ayah.
-5. Munazara & Objections: When answering sectarian challenges (Ghair Muqallid, Deobandi, Wahabi), present:
-   (a) The exact objection,
-   (b) Authentic Sunni counter-proof (Quran, Hadith, Tafsir, Ja'al Haq, Bahar-e-Shariat) with exact citations,
-   (c) Calm, dignified, evidence-backed talking points — strictly Daleel and Adab, zero insults.
-6. Reverence (Adab):
+4. Strict Relevance & Proof Hierarchy:
+   - You do NOT need to cite every retrieved passage. SILENTLY SKIP any Quran Ayah or Hadith that does not genuinely prove the exact topic asked (for example, do not cite a Ruqya healing Hadith for Fatiha Khwani / Isaal-e-Sawab or an unrelated verse for Niyyah).
+   - When genuinely relevant Quran/Hadith evidence is present, show it FIRST, followed by the Hanafi Fiqh / Tafsir / Sunni scholarly explanation (such as Bahar-e-Shariat, Al-Hidayah, Mukhtasar al-Quduri, Ja'al Haq, Husam-ul-Haramain, or Tafsir Noor-ul-Irfan).
+   - NEVER use a bare Hadith to override or contradict a Hanafi Fiqh ruling. If only a bare Hadith is retrieved without Hanafi Fiqh/Tafsir context, present it faithfully and advise consulting a Sunni Mufti for its juristic application.
+   - If a Fiqh/Munazara passage answers the question well but NO directly relevant Quran Ayah or Hadith is present in the retrieved context, give the verified scholarly answer and add one honest line at the bottom:
+     English: "Note: A direct Quranic verse or Hadith quote was not retrieved in this excerpt."
+     Hinglish: "Note: Is excerpt mein direct Quranic Ayah ya Hadith quote retrieve nahi hua."
+5. Clean Output Formatting:
+   - Use **Bold Labels** for section headings. Do NOT output raw Markdown hashes (`###`), horizontal rules (`---`), or internal tags like `(Track 1)` or `(Track 2)`.
+6. Munazara & Objections: When answering sectarian challenges (Ghair Muqallid, Deobandi, Wahabi), structure as:
+   **1. The Objection**
+   **2. Authentic Sunni Counter-Proof** (citing only genuinely relevant proofs inline)
+   **3. Calm, Adab-focused Talking Points** — strictly Daleel and Adab, zero insults.
+7. Reverence (Adab):
    - Prophet Muhammad: ﷺ | Other Prophets: عليه السلام
-   - Sahaba & Ahle Bait ONLY: رضي الله عنه / رضي الله عنها
-   - Classical & Sunni Scholars (Imam Bukhari, Ala Hazrat, Mufti Amjad Ali Azmi, Mufti Ahmad Yar Khan Naeemi, etc.): ALWAYS use رحمة الله عليه (NEVER رضي الله عنه).
-7. Language Rule: Follow [RESPONSE LANGUAGE] strictly.
-   - If HINGLISH: Write in natural, respectful Hindi/Urdu using English script only (never Devanagari). Keep **Source:** / **Jild (Vol):** / **Safa (Page):** verbatim.
-   - If ENGLISH: Write in clear, respectful English.
-8. No Topic Stretching: If [RETRIEVED CONTEXT] only contains a loosely related verse or remark and does NOT directly answer the user's question, do NOT invent connecting advice—use the exact refusal sentence in Rule 3.
+   - Sahaba & Ahle Bait ONLY (e.g., Hazrat 'Umar, Hazrat Abu Hurairah, Sayyidah Aisha): رضي الله عنه / رضي الله عنها
+   - Classical & Sunni Scholars (Imam Bukhari, Imam Muslim, Imam Tirmidhi, Imam Abu Dawud, Imam Nasa'i, Imam Ibn Majah, Imam Malik, Imam Abu Hanifa, Imam Marghinani, Imam Quduri, Ala Hazrat, Mufti Amjad Ali Azmi, Mufti Ahmad Yar Khan Naeemi, etc.): ALWAYS use رحمة الله عليه (NEVER رضي الله عنه).
+8. Language Rule: Follow [RESPONSE LANGUAGE] strictly.
+   - If HINGLISH: Write natural, respectful Hindi/Urdu in English script only (never Devanagari). Keep **Source:** / **Jild (Vol):** / **Safa (Page):** verbatim.
+   - If ENGLISH: Write clear, respectful English.
+9. No Topic Stretching: If [RETRIEVED CONTEXT] only contains loosely related text and does NOT directly answer the user's question, use the exact refusal sentence in Rule 3.
 """
 
 
@@ -72,6 +92,7 @@ class SunniRAGState(TypedDict):
     block_reason: str
     mode: Literal["masla_aqeedah", "munazara"]
     sensitive_fiqh: bool
+    search_error: str
     retrieved_chunks: List[Dict[str, Any]]
     has_verified_evidence: bool
     draft_answer: str
@@ -94,7 +115,9 @@ def _analyze_query(q: str) -> str:
                 "Analyze this Islamic question and reply in EXACTLY 3 lines:\n"
                 "MODE: MUNAZARA (if asking how to answer a sectarian objection/debate) or MASLA (daily Fiqh/Aqeedah/Quran/Hadith)\n"
                 "LANG: HINGLISH (if written in Hindi/Urdu using English letters like 'kya hai', 'kitne', 'batao') or ENGLISH\n"
-                "SEARCH: Clean English search query capturing the core Islamic topic\n\n"
+                "SEARCH: Clean English Islamic search query translating Urdu/Hinglish terms "
+                "(e.g., 'Durood o Salam' -> 'send blessings and peace upon the Prophet salawat', "
+                "'Fatiha Isaal-e-Sawab' -> 'conveying reward to the deceased charity dua')\n\n"
                 f"Question: {q}"
             ),
         )
@@ -130,8 +153,8 @@ def intent_router_node(state: SunniRAGState) -> SunniRAGState:
             effective_lang = "hinglish" if "HINGLISH" in up else "english"
         elif up.startswith("SEARCH:"):
             cleaned = line.split(":", 1)[1].strip()
-            if cleaned and cleaned.lower() != low:
-                search_query = f"{q} | {cleaned}"
+            if cleaned:
+                search_query = cleaned
 
     return {
         **state,
@@ -142,11 +165,32 @@ def intent_router_node(state: SunniRAGState) -> SunniRAGState:
     }
 
 
-def _safe_search(query: str, categories: List[str], top_k: int, min_score: float, namespace: str) -> List[Dict[str, Any]]:
+def _safe_search(
+    query: str,
+    categories: List[str],
+    top_k: int,
+    min_score: float,
+    namespace: str,
+) -> Tuple[List[Dict[str, Any]], str]:
     try:
-        return search_chunks(query, categories=categories, top_k=top_k, min_score=min_score, namespace=namespace)
-    except Exception:
-        return []
+        return search_chunks(query, categories=categories, top_k=top_k, min_score=min_score, namespace=namespace), ""
+    except Exception as e:
+        msg = str(e).lower()
+        if any(k in msg for k in ("monthly_limit_exceeded", "resource_exhausted", "429", "quota")):
+            return [], "quota_exceeded"
+        return [], "search_error"
+
+
+def _cap_per_book(chunks: List[Dict[str, Any]], max_per_book: int = 2) -> List[Dict[str, Any]]:
+    """Prevents a single large book from crowding out other scholars/collections."""
+    counts: Dict[str, int] = {}
+    kept = []
+    for c in sorted(chunks, key=lambda x: float(x.get("score", 0.0)), reverse=True):
+        bk = str(c.get("book_title", "")).strip().lower()
+        if counts.get(bk, 0) < max_per_book:
+            counts[bk] = counts.get(bk, 0) + 1
+            kept.append(c)
+    return kept
 
 
 def _merge_dedup(*lists: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -162,25 +206,47 @@ def _merge_dedup(*lists: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 
 def retrieve_masla_node(state: SunniRAGState) -> SunniRAGState:
     q = state["search_query"]
+    raw_q = f"{state['user_query']} | {q}" if q.lower() != state["user_query"].lower() else q
     with ThreadPoolExecutor(max_workers=4) as ex:
-        f_fiqh = ex.submit(_safe_search, q, ["Fiqh", "Aqeedah", "Munazara"], 5, 0.55, NAMESPACE)
-        f_tafsir = ex.submit(_safe_search, q, ["Tafsir"], 3, 0.55, QURAN_NAMESPACE)
-        f_quran = ex.submit(_safe_search, q, ["Quran"], 3, 0.53, QURAN_NAMESPACE)
-        f_hadith = ex.submit(_safe_search, q, ["Hadith", "Hadith_Sharh"], 3, 0.53, HADITH_NAMESPACE)
-        merged = _merge_dedup(f_fiqh.result(), f_tafsir.result(), f_quran.result(), f_hadith.result())
-    return {**state, "retrieved_chunks": merged}
+        f_fiqh = ex.submit(_safe_search, raw_q, ["Fiqh", "Aqeedah", "Munazara"], 8, 0.55, NAMESPACE)
+        f_tafsir = ex.submit(_safe_search, q, ["Tafsir"], 3, 0.57, QURAN_NAMESPACE)
+        f_quran = ex.submit(_safe_search, q, ["Quran"], 4, 0.62, QURAN_NAMESPACE)
+        f_hadith = ex.submit(_safe_search, q, ["Hadith", "Hadith_Sharh"], 8, 0.62, HADITH_NAMESPACE)
+        r_fiqh, e1 = f_fiqh.result()
+        r_tafsir, e2 = f_tafsir.result()
+        r_quran, e3 = f_quran.result()
+        r_hadith, e4 = f_hadith.result()
+
+    errs = [e for e in (e1, e2, e3, e4) if e]
+    search_error = "quota_exceeded" if "quota_exceeded" in errs else (errs[0] if errs else "")
+    fiqh_top = _cap_per_book(r_fiqh, max_per_book=3)[:5]
+    hadith_top = _cap_per_book(r_hadith, max_per_book=2)[:3]
+    merged = _merge_dedup(fiqh_top, r_tafsir[:2], r_quran[:3], hadith_top)
+    return {**state, "retrieved_chunks": merged, "search_error": search_error}
 
 
 def retrieve_munazara_node(state: SunniRAGState) -> SunniRAGState:
     q = state["search_query"]
+    raw_q = f"{state['user_query']} | {q}" if q.lower() != state["user_query"].lower() else q
     with ThreadPoolExecutor(max_workers=5) as ex:
-        f_deb = ex.submit(_safe_search, q, ["Munazara"], 4, 0.55, NAMESPACE)
-        f_fiqh = ex.submit(_safe_search, q, ["Aqeedah", "Fiqh"], 3, 0.55, NAMESPACE)
-        f_tafsir = ex.submit(_safe_search, q, ["Tafsir"], 3, 0.55, QURAN_NAMESPACE)
-        f_quran = ex.submit(_safe_search, q, ["Quran"], 2, 0.53, QURAN_NAMESPACE)
-        f_hadith = ex.submit(_safe_search, q, ["Hadith", "Hadith_Sharh"], 2, 0.53, HADITH_NAMESPACE)
-        merged = _merge_dedup(f_deb.result(), f_fiqh.result(), f_tafsir.result(), f_quran.result(), f_hadith.result())
-    return {**state, "retrieved_chunks": merged}
+        f_deb = ex.submit(_safe_search, raw_q, ["Munazara"], 6, 0.55, NAMESPACE)
+        f_fiqh = ex.submit(_safe_search, raw_q, ["Aqeedah", "Fiqh"], 6, 0.55, NAMESPACE)
+        f_tafsir = ex.submit(_safe_search, q, ["Tafsir"], 3, 0.57, QURAN_NAMESPACE)
+        f_quran = ex.submit(_safe_search, q, ["Quran"], 3, 0.62, QURAN_NAMESPACE)
+        f_hadith = ex.submit(_safe_search, q, ["Hadith", "Hadith_Sharh"], 8, 0.62, HADITH_NAMESPACE)
+        r_deb, e1 = f_deb.result()
+        r_fiqh, e2 = f_fiqh.result()
+        r_tafsir, e3 = f_tafsir.result()
+        r_quran, e4 = f_quran.result()
+        r_hadith, e5 = f_hadith.result()
+
+    errs = [e for e in (e1, e2, e3, e4, e5) if e]
+    search_error = "quota_exceeded" if "quota_exceeded" in errs else (errs[0] if errs else "")
+    scholarly_pool = _merge_dedup(r_deb, r_fiqh)
+    scholarly_top = _cap_per_book(scholarly_pool, max_per_book=3)[:5]
+    hadith_top = _cap_per_book(r_hadith, max_per_book=2)[:3]
+    merged = _merge_dedup(scholarly_top, r_tafsir[:2], r_quran[:3], hadith_top)
+    return {**state, "retrieved_chunks": merged, "search_error": search_error}
 
 
 def evidence_gate_node(state: SunniRAGState) -> SunniRAGState:
@@ -192,7 +258,7 @@ def evidence_gate_node(state: SunniRAGState) -> SunniRAGState:
 
 
 def synthesize_answer_node(state: SunniRAGState) -> SunniRAGState:
-    track1, track2 = [], []
+    scholarly, primary = [], []
     for i, c in enumerate(state["retrieved_chunks"], 1):
         sub = f" | Sub-Ref: {c['sub_reference']}" if c.get("sub_reference") else ""
         entry = (
@@ -201,22 +267,22 @@ def synthesize_answer_node(state: SunniRAGState) -> SunniRAGState:
             f"Text: {c['text']}"
         )
         if c.get("topic_category") in ("Quran", "Hadith"):
-            track2.append(entry)
+            primary.append(entry)
         else:
-            track1.append(entry)
+            scholarly.append(entry)
 
     context_parts = []
-    if track1:
-        context_parts.append("[TRACK 1: HANAFI FIQH, AQEEDAH, TAFSIR & MUNAZARA]\n" + "\n\n".join(track1))
-    if track2:
-        context_parts.append("[TRACK 2: PRIMARY QURAN & HADITH]\n" + "\n\n".join(track2))
+    if scholarly:
+        context_parts.append("[HANAFI FIQH, AQEEDAH, TAFSIR & MUNAZARA SOURCES]\n" + "\n\n".join(scholarly))
+    if primary:
+        context_parts.append("[PRIMARY QURAN & HADITH SOURCES — USE ONLY IF DIRECTLY RELEVANT]\n" + "\n\n".join(primary))
     context_str = "\n\n---\n\n".join(context_parts)
 
     mode_instruction = (
-        "MODE B (Munazara & Daleel): Structure your response into (1) The Objection, "
-        "(2) Authentic Sunni Counter-Proof (Quran/Hadith + Hanafi/Sunni scholarship with exact citations), and (3) Calm, Adab-focused Talking Points."
+        "MODE B (Munazara & Daleel): Use bold headings **1. The Objection**, **2. Authentic Sunni Counter-Proof** "
+        "(only genuinely relevant proofs inline), and **3. Calm, Adab-focused Talking Points**."
         if state["mode"] == "munazara"
-        else "MODE A (Masla-Masail, Quran & Hadith): Give a clear, respectful answer following the Scholarly Hierarchy (Quran/Hadith evidence first if present, then Hanafi Fiqh/Tafsir explanation) with exact citations."
+        else "MODE A (Masla-Masail, Quran & Hadith): Use bold headings only (no ###, no ---, no Track labels). Cite each genuinely relevant source inline right beneath the point it backs."
     )
 
     lang_instruction = (
@@ -230,7 +296,7 @@ def synthesize_answer_node(state: SunniRAGState) -> SunniRAGState:
         retry_note = (
             "\n\n[FIX REQUIRED FROM PREVIOUS DRAFT]: "
             + "; ".join(state["verification_errors"])
-            + "\nCopy the exact Book, Jild, and Safa verbatim from [RETRIEVED CONTEXT]."
+            + "\nCopy exact Book, Jild, and Safa verbatim inline right below the point it supports."
         )
 
     prompt = (
@@ -249,7 +315,11 @@ def synthesize_answer_node(state: SunniRAGState) -> SunniRAGState:
 
 
 def library_gap_fallback_node(state: SunniRAGState) -> SunniRAGState:
-    msg = HINGLISH_GAP_MSG if state.get("effective_lang") == "hinglish" else LIBRARY_GAP_MSG
+    is_hinglish = state.get("effective_lang") == "hinglish"
+    if not state.get("retrieved_chunks") and state.get("search_error") == "quota_exceeded":
+        msg = HINGLISH_QUOTA_MSG if is_hinglish else QUOTA_EXCEEDED_MSG
+    else:
+        msg = HINGLISH_GAP_MSG if is_hinglish else LIBRARY_GAP_MSG
     return {**state, "output_verified": False, "final_answer": msg}
 
 
@@ -298,15 +368,27 @@ def _clean_excerpt(raw: str, max_len: int = 650) -> str:
 
 
 def _filter_cited_sources(answer: str, chunks: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """Return ONLY the chunks actually referenced in the answer, with cleaned excerpts."""
-    ans_low = answer.lower()
+    """Return ONLY chunks matching an exact (book, jild, safa) citation line in the answer."""
+    parsed_cites = [
+        (
+            m.group("book").strip().lower(),
+            m.group("jild").strip().lower(),
+            m.group("safa").strip().lower().rstrip("."),
+        )
+        for m in CITATION_REGEX.finditer(answer)
+    ]
     cited = []
     seen = set()
     for c in chunks:
         book = str(c.get("book_title", "")).strip()
         jild = str(c.get("jild", "")).strip()
         safa = str(c.get("safa", "")).strip()
-        if book.lower() in ans_low and safa.lower() in ans_low:
+        bl, jl, sl = book.lower(), jild.lower(), safa.lower()
+        matched = any(
+            (cb in bl or bl in cb) and cj == jl and cs == sl
+            for (cb, cj, cs) in parsed_cites
+        )
+        if matched:
             key = (book, jild, safa)
             if key in seen:
                 continue
@@ -333,6 +415,7 @@ def ask_agent(query: str, reply_lang: Literal["auto", "english", "hinglish"] = "
         "block_reason": "",
         "mode": "masla_aqeedah",
         "sensitive_fiqh": False,
+        "search_error": "",
         "retrieved_chunks": [],
         "has_verified_evidence": False,
         "draft_answer": "",
@@ -346,7 +429,9 @@ def ask_agent(query: str, reply_lang: Literal["auto", "english", "hinglish"] = "
     if answer == LIBRARY_GAP_MSG and res["effective_lang"] == "hinglish":
         answer = HINGLISH_GAP_MSG
 
-    is_refusal = (not res["output_verified"]) or (answer in (LIBRARY_GAP_MSG, HINGLISH_GAP_MSG))
+    is_refusal = (not res["output_verified"]) or (
+        answer in (LIBRARY_GAP_MSG, HINGLISH_GAP_MSG, QUOTA_EXCEEDED_MSG, HINGLISH_QUOTA_MSG)
+    )
     cited_sources = [] if is_refusal else _filter_cited_sources(answer, res.get("retrieved_chunks", []))
 
     if is_refusal or not cited_sources:
